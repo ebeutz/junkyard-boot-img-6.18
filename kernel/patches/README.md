@@ -195,15 +195,35 @@ On the `lynx-linus-mainline` branch, lynx's "GKI" is Linus Torvalds'
 upstream base of the android-mainline pin lynx-mainline used), now at
 `v7.4-rc7`.
 
-Moving from v7.3 to v7.4-rc7 needed no Linux-tree change and one vendor
-change: 7.4 added an upstream `EXYNOS_ACPM_THERMAL` (an exynos-acpm based
-TMU driver), the same name as soc/gs's ACPM TMU plug-in option. The vendor
-Kconfig is merged into the kernel's, so gs201_defconfig's `=m` built the
-upstream driver too, and modpost failed on `devm_acpm_get_by_phandle`. The
-vendor symbol is now `GS_ACPM_THERMAL` (soc/gs and gs201 patches). Every
-other patch applied to 7.4-rc7 unchanged. `clone_kernel_source`
-fetches it into `common/` with plain git (`KERNEL_LINUX_*` in
-`devices/lynx.mk`), with the clang AOSP builds that release with.
+Moving from v7.3 to v7.4-rc7 needed no Linux-tree change. The vendor side:
+
+- **A Kconfig name clash.** 7.4 added an upstream `EXYNOS_ACPM_THERMAL` (an
+  exynos-acpm based TMU driver), the same name as soc/gs's ACPM TMU plug-in
+  option. The vendor Kconfig is merged into the kernel's, so gs201_defconfig's
+  `=m` built the upstream driver too, and modpost failed on
+  `devm_acpm_get_by_phandle`. The vendor symbol is now `GS_ACPM_THERMAL`
+  (soc/gs and gs201 patches).
+- **API changes, fixed at their users:**
+  - soc/gs: `dw_pcie_rp.irq_domain` → `msi_irq_domain`.
+  - soc/gs: `dma_request_slave_channel()` → `dma_request_chan()`, with its ERR_PTR mapped back to NULL.
+  - soc/gs: `PF_KSWAPD` is gone; kswapd is matched by name, like kcompactd.
+  - soc/gs: `gpio_set_value_cansleep()` → `gpiod_set_raw_value_cansleep(gpio_to_desc())`, its old body.
+  - soc/gs: `Scsi_Host.host_lock` is now an embedded spinlock, not a pointer.
+  - display: `drm_panel`'s refcount moved into its embedded `drm_bridge`, so the two panel drivers that embed their panel initialise that bridge.
+  - display: CRTC/plane `.reset` → `.atomic_create_state`.
+  - display: `drm/drm_fb_helper.h` is gone.
+  - qcacld: cfg80211 key ops take an `enum nl80211_key_type`.
+  - qcacld: `skb_unshare()` is gone (its body is inlined).
+  - qcacld: `ndo_do_ioctl` is gone (epping's is fenced off).
+
+  Each patch's header lists its own.
+- **`drm_client_lib.ko` is built in.** On 7.4 the built-in
+  `DRM_GEM_SHMEM_HELPER` selects `DRM_CLIENT_LIB` once fbdev emulation is
+  on, so it left `KERNEL_VENDOR_INTREE_MODULES`.
+
+`clone_kernel_source` fetches the tag into `common/` with plain git
+(`KERNEL_LINUX_*` in `devices/lynx.mk`) and keeps it as a local tag, so
+setlocalversion sees HEAD is tagged and the release carries no `-g<sha>`.
 
 The whole branch also builds **without Bazel**: [kernel/kbuild.mk](../kbuild.mk)
 is plain kbuild, and the vendor modules' Kleaf description was turned into
