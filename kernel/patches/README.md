@@ -191,8 +191,17 @@ Like the 6.18 port: **builds, links, passes modpost and produces a full
 ### lynx-linus-mainline: the same tree on Linus' tree
 
 On the `lynx-linus-mainline` branch, lynx's "GKI" is Linus Torvalds'
-`linux.git` at `v7.3` (the upstream base of the android-mainline pin
-lynx-mainline used) instead of an Android Common Kernel. `clone_kernel_source`
+`linux.git` instead of an Android Common Kernel: first at `v7.3` (the
+upstream base of the android-mainline pin lynx-mainline used), now at
+`v7.4-rc7`.
+
+Moving from v7.3 to v7.4-rc7 needed no Linux-tree change and one vendor
+change: 7.4 added an upstream `EXYNOS_ACPM_THERMAL` (an exynos-acpm based
+TMU driver), the same name as soc/gs's ACPM TMU plug-in option. The vendor
+Kconfig is merged into the kernel's, so gs201_defconfig's `=m` built the
+upstream driver too, and modpost failed on `devm_acpm_get_by_phandle`. The
+vendor symbol is now `GS_ACPM_THERMAL` (soc/gs and gs201 patches). Every
+other patch applied to 7.4-rc7 unchanged. `clone_kernel_source`
 fetches it into `common/` with plain git (`KERNEL_LINUX_*` in
 `devices/lynx.mk`), with the clang AOSP builds that release with.
 

@@ -8,7 +8,8 @@
 # The device and module code is GrapheneOS's kernel_pixel_6.18 monorepo
 # (private/, pinned by kernel/kernel-source.lynx.rev). The kernel at common/ is
 # git.kernel.org torvalds/linux.git at the upstream tag AOSP android-mainline
-# was last rebased onto (v7.3 at the pin), not an Android Common Kernel. It
+# was last rebased onto when this branch began (v7.3), now the newest Linus
+# tag (v7.4-rc7 at the pin), not an Android Common Kernel. It
 # builds with plain kbuild (kernel/kbuild.mk) and the clang AOSP builds that
 # release with. There is no Bazel/Kleaf, and nothing else from the monorepo's
 # aosp_manifest.xml is fetched.
@@ -21,7 +22,7 @@
 # "lynx-linus-mainline".
 #
 # What that changes here:
-#   * kernel release 7.3.0-linus-4k -> /lib/modules/7.3.0-linus-4k/ (common/
+#   * kernel release 7.4.0-rc7-linus-4k -> /lib/modules/7.4.0-rc7-linus-4k/ (common/
 #     is at the tag exactly, so setlocalversion adds no -g<sha>).
 #   * No KMI, no symbol lists, no MODULE_SIG_FORCE; modules are signed anyway
 #     (KERNEL_SIGN_MODULES below).
@@ -48,8 +49,10 @@ KERNEL_BRANCH       := 17-muzel
 #            checked out of the prebuilt repo, which carries all of them side by
 #            side (a full checkout is ~20 GB).
 #
-# To move: pick the tag and its clang (AOSP common-android-mainline's
-# build.config.constants at that merge), update all four values, rebuild.
+# To move: pick the tag, update KERNEL_LINUX_TAG/REV, rebuild. Move the clang
+# pair too if the tag needs a newer one (android-mainline no longer has the
+# build.config.constants that used to name its clang). Check for vendor Kconfig
+# symbols upstream has started using: see GS_ACPM_THERMAL in the soc/gs patch.
 KERNEL_LINUX_URL := https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
 KERNEL_LINUX_TAG := v7.4-rc7
 KERNEL_LINUX_REV := 0c2bc7e77f8a46125d6da37a048612fe7dd4be24

@@ -31,11 +31,11 @@ ships, and the vendor_ramdisk lists.
 
 | | felix | lynx |
 | --- | --- | --- |
-| Kernel | ACK android14-6.1 (`aosp/`) | Linus' tree at `v7.3` (`common/`) |
+| Kernel | ACK android14-6.1 (`aosp/`) | Linus' tree at `v7.4-rc7` (`common/`) |
 | Vendor code | AOSP `repo` manifest, branch `android-gs-felix-6.1-android16` | GrapheneOS [kernel_pixel_6.18](https://gitlab.com/grapheneos/kernel_pixel_6.18) monorepo |
 | Fetched with | `repo`, the local manifest, [sparse-prebuilts.sh](../tools/sparse-prebuilts.sh) | plain git: the monorepo, the kernel tag (checked against its SHA), and a sparse partial clone of one clang release |
 | clang | r487747c | r596125 |
-| Release | `6.1.124-android14-11-g<sha>` | `7.3.0-linus-4k` |
+| Release | `6.1.124-android14-11-g<sha>` | `7.4.0-rc7-linus-4k` |
 | Base defconfig | ACK's `gki_defconfig` | [kbuild/linus_gki_defconfig](kbuild/linus_gki_defconfig) |
 | Vendor modules | Makefile-based `kernel_module`s | mostly DDK modules, built from generated Kbuild |
 | Module signing | off | each module signed with the build's own key |
