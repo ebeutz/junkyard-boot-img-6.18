@@ -51,8 +51,8 @@ KERNEL_BRANCH       := 17-muzel
 # To move: pick the tag and its clang (AOSP common-android-mainline's
 # build.config.constants at that merge), update all four values, rebuild.
 KERNEL_LINUX_URL := https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
-KERNEL_LINUX_TAG := v7.3
-KERNEL_LINUX_REV := c03c1a14507dfaf8b856c2608f9ac216021fc222
+KERNEL_LINUX_TAG := v7.4-rc7
+KERNEL_LINUX_REV := 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
 KERNEL_CLANG_URL := https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86
 KERNEL_CLANG_REV := 383d35d98a3e1635d2e3a88d866b125d7d20a0c1
 KERNEL_CLANG_VERSION := r596125
@@ -153,7 +153,6 @@ KBUILD_GEN_ROOTS := \
 	//private/google-modules/edgetpu/janeiro/drivers/edgetpu:edgetpu.janeiro \
 	//private/google-modules/fingerprint/goodix/fps_touch_handler \
 	//private/google-modules/fingerprint/goodix/gw9608 \
-	//private/google-modules/gpu/mali_pixel \
 	//private/google-modules/gxp/gs201:gxp \
 	//private/google-modules/lwis:lwis.busan \
 	//private/google-modules/misc/sscoredump \
