@@ -358,6 +358,11 @@ clone_kernel_source:
             else
                 retry git -C "$dir" fetch --depth=1 origin "$ref"
             fi
+            # Keep a tag as a local tag too: the kernel's setlocalversion
+            # appends -g<sha> to the release unless HEAD is a tag it can see.
+            case "$ref" in
+                refs/tags/*) git -C "$dir" update-ref "$ref" FETCH_HEAD ;;
+            esac
             got=$(git -C "$dir" rev-parse 'FETCH_HEAD^{commit}')
             if [ "$got" != "$want" ]; then
                 echo "ERROR: $u $ref is $got, but devices/{{ device }}.mk pins $want." >&2
