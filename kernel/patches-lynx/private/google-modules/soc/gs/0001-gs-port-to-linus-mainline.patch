@@ -188,6 +188,16 @@ Compiled out (ACK-only, stats/debug/tuning; details at each site):
     kernel's, gs201_defconfig's =m built that driver as well, against an
     exynos-acpm protocol this kernel does not have (modpost: undefined
     devm_acpm_get_by_phandle).
+  * Linux 7.4, other API changes, each fixed at its users:
+    - pcie-exynos-rc: dw_pcie_rp.irq_domain is now msi_irq_domain.
+    - samsung-dma: dma_request_slave_channel() is gone; dma_request_chan(),
+      with its ERR_PTR mapped back to the 0 this op's callers test for.
+    - vh/kernel/mm: PF_KSWAPD is gone; kswapd is matched by name, as the
+      kcompactd lookup next to it already was.
+    - slg51000/slg51002: gpio_set_value_cansleep() is gone from the legacy
+      GPIO API; its body, gpiod_set_raw_value_cansleep(gpio_to_desc()).
+    - ufs-exynos/ufs-pixel: Scsi_Host.host_lock is an embedded spinlock_t,
+      no longer a pointer.
 ---
 diff --git a/BUILD.bazel b/BUILD.bazel
 index f764500..4861b82 100644
@@ -1414,6 +1424,35 @@ index 0350c5a..6ee4bdd 100644
  
  
  	dev_info(&adev->dev,
+diff --git a/drivers/dma/samsung-dma.c b/drivers/dma/samsung-dma.c
+index e69e043..d7f5ab0 100644
+--- a/drivers/dma/samsung-dma.c
++++ b/drivers/dma/samsung-dma.c
+@@ -19,6 +19,7 @@ static unsigned long samsung_dmadev_request(enum dma_ch dma_ch,
+ 					    struct device *dev, char *ch_name)
+ {
+ 	dma_cap_mask_t mask;
++	struct dma_chan *chan;
+ 	unsigned long channel;
+ 
+ 	dma_cap_zero(mask);
+@@ -29,7 +30,15 @@ static unsigned long samsung_dmadev_request(enum dma_ch dma_ch,
+ 		return 0;
+ 	}
+ 
+-	channel = (unsigned long)dma_request_slave_channel(dev, ch_name);
++	/*
++	 * junkyard: dma_request_slave_channel() is gone in 7.4. dma_request_chan()
++	 * returns an ERR_PTR on failure where the old call returned NULL, and the
++	 * callers of this op test for 0, so keep that contract.
++	 */
++	chan = dma_request_chan(dev, ch_name);
++	if (IS_ERR(chan))
++		return 0;
++	channel = (unsigned long)chan;
+ 	return channel;
+ }
+ 
 diff --git a/drivers/gpu/exynos/g2d/g2d_debug.c b/drivers/gpu/exynos/g2d/g2d_debug.c
 index 53b3e8c..3a00486 100644
 --- a/drivers/gpu/exynos/g2d/g2d_debug.c
@@ -3375,9 +3414,68 @@ index 99f783f..78dc30e 100644
  		dev_err(&pdev->dev, "Failed to get ngpios from %s DT node\n",
  			pdev->name);
 diff --git a/drivers/mfd/slg51000-core.c b/drivers/mfd/slg51000-core.c
-index b4abff2..84bfcf1 100644
+index b4abff2..c0dc91e 100644
 --- a/drivers/mfd/slg51000-core.c
 +++ b/drivers/mfd/slg51000-core.c
+@@ -305,17 +305,17 @@ static int slg51000_power_on(struct slg51000_dev *chip)
+ 		goto out;
+ 
+ 	if (gpio_is_valid(chip->chip_bb_pin)) {
+-		gpio_set_value_cansleep(chip->chip_bb_pin, 1);
++		gpiod_set_raw_value_cansleep(gpio_to_desc(chip->chip_bb_pin), 1);
+ 		usleep_range(2000, 2020);
+ 	}
+ 
+ 	if (gpio_is_valid(chip->chip_buck_pin)) {
+-		gpio_set_value_cansleep(chip->chip_buck_pin, 1);
++		gpiod_set_raw_value_cansleep(gpio_to_desc(chip->chip_buck_pin), 1);
+ 		usleep_range(2000, 2020);
+ 	}
+ 
+ 	if (gpio_is_valid(chip->chip_cs_pin)) {
+-		gpio_set_value_cansleep(chip->chip_cs_pin, 1);
++		gpiod_set_raw_value_cansleep(gpio_to_desc(chip->chip_cs_pin), 1);
+ 
+ 		/*
+ 		* According to datasheet, turn-on time from CS HIGH to Ready
+@@ -331,7 +331,7 @@ static int slg51000_power_on(struct slg51000_dev *chip)
+ 	slg51000_config_tuning(chip);
+ 
+ 	if (gpio_is_valid(chip->chip_pu_pin)) {
+-		gpio_set_value_cansleep(chip->chip_pu_pin, 1);
++		gpiod_set_raw_value_cansleep(gpio_to_desc(chip->chip_pu_pin), 1);
+ 		usleep_range(1000, 1020);
+ 	}
+ 
+@@ -384,24 +384,24 @@ static int slg51000_power_off(struct slg51000_dev *chip)
+ 
+ 	/* power off */
+ 	if (gpio_is_valid(chip->chip_pu_pin)) {
+-		gpio_set_value_cansleep(chip->chip_pu_pin, 0);
++		gpiod_set_raw_value_cansleep(gpio_to_desc(chip->chip_pu_pin), 0);
+ 		usleep_range(1000, 1020);
+ 	}
+ 
+ 	if (gpio_is_valid(chip->chip_cs_pin)) {
+-		gpio_set_value_cansleep(chip->chip_cs_pin, 0);
++		gpiod_set_raw_value_cansleep(gpio_to_desc(chip->chip_cs_pin), 0);
+ 		/* Put SLG51000 back to Reset state */
+ 		usleep_range(SLEEP_10000_USEC,
+ 				SLEEP_10000_USEC + SLEEP_RANGE_USEC);
+ 	}
+ 
+ 	if (gpio_is_valid(chip->chip_buck_pin)) {
+-		gpio_set_value_cansleep(chip->chip_buck_pin, 0);
++		gpiod_set_raw_value_cansleep(gpio_to_desc(chip->chip_buck_pin), 0);
+ 		usleep_range(1000, 1020);
+ 	}
+ 
+ 	if (gpio_is_valid(chip->chip_bb_pin)) {
+-		gpio_set_value_cansleep(chip->chip_bb_pin, 0);
++		gpiod_set_raw_value_cansleep(gpio_to_desc(chip->chip_bb_pin), 0);
+ 		usleep_range(1000, 1020);
+ 	}
+ 
 @@ -423,7 +423,7 @@ static void slg51000_timeout_work(struct work_struct *work)
  
  static void slg51000_timer_trigger(struct timer_list *t)
@@ -3427,6 +3525,55 @@ index b4abff2..84bfcf1 100644
  		desc = gpio_to_desc(slg51000->chip_bb_pin);
 -		ret |= gpiod_direction_output_raw(desc, GPIOF_INIT_LOW);
 +		ret |= gpiod_direction_output_raw(desc, 0);
+ 		usleep_range(1000, 1020);
+ 	}
+ 
+diff --git a/drivers/mfd/slg51002-core.c b/drivers/mfd/slg51002-core.c
+index 1fa2144..f65d836 100644
+--- a/drivers/mfd/slg51002-core.c
++++ b/drivers/mfd/slg51002-core.c
+@@ -355,12 +355,12 @@ static int slg51002_power_on(struct slg51002_dev *chip)
+ 		goto out;
+ 
+ 	if (gpio_is_valid(chip->chip_bb_pin)) {
+-		gpio_set_value_cansleep(chip->chip_bb_pin, 1);
++		gpiod_set_raw_value_cansleep(gpio_to_desc(chip->chip_bb_pin), 1);
+ 		usleep_range(2000, 2020);
+ 	}
+ 
+ 	if (gpio_is_valid(chip->chip_buck_pin)) {
+-		gpio_set_value_cansleep(chip->chip_buck_pin, 1);
++		gpiod_set_raw_value_cansleep(gpio_to_desc(chip->chip_buck_pin), 1);
+ 		usleep_range(2000, 2020);
+ 	}
+ 
+@@ -370,7 +370,7 @@ static int slg51002_power_on(struct slg51002_dev *chip)
+ 	slg51002_config_tuning(chip);
+ 
+ 	if (gpio_is_valid(chip->chip_pu_pin)) {
+-		gpio_set_value_cansleep(chip->chip_pu_pin, 1);
++		gpiod_set_raw_value_cansleep(gpio_to_desc(chip->chip_pu_pin), 1);
+ 		usleep_range(1000, 1020);
+ 	}
+ 
+@@ -423,17 +423,17 @@ static int slg51002_power_off(struct slg51002_dev *chip)
+ 
+ 	/* power off */
+ 	if (gpio_is_valid(chip->chip_pu_pin)) {
+-		gpio_set_value_cansleep(chip->chip_pu_pin, 0);
++		gpiod_set_raw_value_cansleep(gpio_to_desc(chip->chip_pu_pin), 0);
+ 		usleep_range(1000, 1020);
+ 	}
+ 
+ 	if (gpio_is_valid(chip->chip_buck_pin)) {
+-		gpio_set_value_cansleep(chip->chip_buck_pin, 0);
++		gpiod_set_raw_value_cansleep(gpio_to_desc(chip->chip_buck_pin), 0);
+ 		usleep_range(1000, 1020);
+ 	}
+ 
+ 	if (gpio_is_valid(chip->chip_bb_pin)) {
+-		gpio_set_value_cansleep(chip->chip_bb_pin, 0);
++		gpiod_set_raw_value_cansleep(gpio_to_desc(chip->chip_bb_pin), 0);
  		usleep_range(1000, 1020);
  	}
  
@@ -3606,7 +3753,7 @@ index f04bd0b..86ac9e9 100644
  #define SSCD_MAX_DEVS		128
  #define SSCD_REPORT_TIMEOUT	1000 /* default timeout, ms */
 diff --git a/drivers/pci/controller/dwc-whi/pcie-exynos-rc.c b/drivers/pci/controller/dwc-whi/pcie-exynos-rc.c
-index ecf2f5d..f26a368 100644
+index ecf2f5d..d342f55 100644
 --- a/drivers/pci/controller/dwc-whi/pcie-exynos-rc.c
 +++ b/drivers/pci/controller/dwc-whi/pcie-exynos-rc.c
 @@ -8,6 +8,7 @@
@@ -3647,7 +3794,7 @@ index ecf2f5d..f26a368 100644
 +			continue;
 +
 +		for_each_set_bit(pos, &status, MAX_MSI_IRQS_PER_CTRL)
-+			generic_handle_demux_domain_irq(pp->irq_domain, irq_off + pos);
++			generic_handle_demux_domain_irq(pp->msi_irq_domain, irq_off + pos);
 +	}
 +}
 +#define dw_handle_msi_irq jy_dw_handle_msi_irq
@@ -3769,6 +3916,32 @@ index ecf2f5d..f26a368 100644
  };
  
  void exynos_pcie_msi_post_process(struct dw_pcie_rp *pp)
+@@ -4718,21 +4763,21 @@ static irqreturn_t exynos_pcie_msi0_handler(int irq, void *arg)
+ 		struct irq_data *irq_data;
+ 		int i, virq, mapped_irq, changed_irq = 0;
+ 
+-		virq = irq_find_mapping(pp->irq_domain, 0);
+-		mapped_irq = pp->irq_domain->mapcount;
++		virq = irq_find_mapping(pp->msi_irq_domain, 0);
++		mapped_irq = pp->msi_irq_domain->mapcount;
+ 
+ 		dev_dbg(dev, "Start virq = %d, Total mapped irq = %d\n",
+ 				virq, mapped_irq);
+ 
+ 		for (i = 0; i < PCIE_DOMAIN_MAX_IRQ; i++) {
+-			irq_data = irq_domain_get_irq_data(pp->irq_domain, virq);
++			irq_data = irq_domain_get_irq_data(pp->msi_irq_domain, virq);
+ 			if (irq_data == NULL) {
+ 				virq++;
+ 				continue;
+ 			}
+ 
+ 			dev_dbg(dev, "Change flow interrupt for virq(%d)\n", virq);
+-			irq_domain_set_info(pp->irq_domain, virq, irq_data->hwirq,
++			irq_domain_set_info(pp->msi_irq_domain, virq, irq_data->hwirq,
+ 					pp->msi_irq_chip,
+ 					pp, handle_level_irq,
+ 					NULL, NULL);
 @@ -4906,10 +4951,31 @@ int register_separated_msi_vector(int ch_num, irq_handler_t handler, void *conte
  }
  EXPORT_SYMBOL_GPL(register_separated_msi_vector);
@@ -3838,10 +4011,10 @@ index ecf2f5d..f26a368 100644
 +	 * allocates vectors. Hook the parent's init_dev_msi_info() so the same
 +	 * affinity/wake/mask overrides land on every endpoint's MSI chip.
 +	 */
-+	if (pp->irq_domain) {
-+		exynos_pcie_msi_parent_ops = *pp->irq_domain->msi_parent_ops;
++	if (pp->msi_irq_domain) {
++		exynos_pcie_msi_parent_ops = *pp->msi_irq_domain->msi_parent_ops;
 +		exynos_pcie_msi_parent_ops.init_dev_msi_info = exynos_pcie_init_dev_msi_info;
-+		pp->irq_domain->msi_parent_ops = &exynos_pcie_msi_parent_ops;
++		pp->msi_irq_domain->msi_parent_ops = &exynos_pcie_msi_parent_ops;
  	}
  
  	return 0;
@@ -6781,7 +6954,7 @@ index 4abb893..623b446 100644
  EXPORT_SYMBOL_GPL(try_to_trigger_lmkd_kill);
  
 diff --git a/drivers/soc/google/vh/kernel/mm/vh_mm_init.c b/drivers/soc/google/vh/kernel/mm/vh_mm_init.c
-index b390511..62526a2 100644
+index b390511..279aba6 100644
 --- a/drivers/soc/google/vh/kernel/mm/vh_mm_init.c
 +++ b/drivers/soc/google/vh/kernel/mm/vh_mm_init.c
 @@ -17,8 +17,15 @@
@@ -6800,7 +6973,56 @@ index b390511..62526a2 100644
  #include <uapi/linux/sched/types.h>
  
  #include "../../include/pixel_mm_hint.h"
-@@ -286,14 +293,14 @@ static ssize_t kcompactd_cpu_affinity_store(struct kobject *kobj,
+@@ -122,12 +129,29 @@ static int mm_cpu_online(unsigned int cpu)
+ 	return 0;
+ }
+ 
++/*
++ * junkyard: 7.4 dropped PF_KSWAPD (upstream now identifies kswapd by its
++ * kthread function, which is not exported). Match by name, as is_kcompactd()
++ * below already does.
++ */
++static bool is_kswapd(struct task_struct *tsk)
++{
++#ifdef PF_KSWAPD
++	return tsk->flags & PF_KSWAPD;
++#else
++	char comm[TASK_COMM_LEN];
++
++	return (tsk->flags & PF_KTHREAD) &&
++		strstarts(get_task_comm(comm, tsk), "kswapd");
++#endif
++}
++
+ static ssize_t kswapd_cpu_affinity_show(struct kobject *kobj,
+ 				 struct kobj_attribute *attr, char *buf)
+ {
+ 	cpumask_t cpumask;
+ 
+-	if (tsk_kswapd && (tsk_kswapd->flags & PF_KSWAPD)) {
++	if (tsk_kswapd && is_kswapd(tsk_kswapd)) {
+ 		cpumask	= tsk_kswapd->cpus_mask;
+ 		return cpumap_print_to_pagebuf(false, buf, &cpumask);
+ 	} else {
+@@ -158,7 +182,7 @@ static ssize_t kswapd_uclamp_min_show(struct kobject *kobj,
+ {
+ 	u32 val = 0;
+ 
+-	if (tsk_kswapd && (tsk_kswapd->flags & PF_KSWAPD)) {
++	if (tsk_kswapd && is_kswapd(tsk_kswapd)) {
+ 		val = tsk_kswapd->uclamp_req[UCLAMP_MIN].value;
+ 		return sysfs_emit(buf, "%u\n", val);
+ 	} else {
+@@ -189,7 +213,7 @@ static ssize_t kswapd_uclamp_max_show(struct kobject *kobj,
+ {
+ 	u32 val = 0;
+ 
+-	if (tsk_kswapd && (tsk_kswapd->flags & PF_KSWAPD)) {
++	if (tsk_kswapd && is_kswapd(tsk_kswapd)) {
+ 		val = tsk_kswapd->uclamp_req[UCLAMP_MAX].value;
+ 		return sysfs_emit(buf, "%u\n", val);
+ 	}
+@@ -286,14 +310,14 @@ static ssize_t kcompactd_cpu_affinity_store(struct kobject *kobj,
  	return ret ? ret : len;
  }
  
@@ -6817,7 +7039,7 @@ index b390511..62526a2 100644
  				    long rc,
  				    long nr_pinned_pages,
  				    unsigned long start,
-@@ -332,7 +339,7 @@ static void reset_page_oem_fields(unsigned long *check_flags)
+@@ -332,7 +356,7 @@ static void reset_page_oem_fields(unsigned long *check_flags)
  	*check_flags = *check_flags & ~(1UL << PG_oem_reserved_1);
  }
  
@@ -6826,7 +7048,7 @@ index b390511..62526a2 100644
  {
  	if (kasan_enabled() || !want_init_on_free())
  		return;
-@@ -367,7 +374,7 @@ static ssize_t fail_of_gup_longterm_locked_store(struct kobject *kobj,
+@@ -367,7 +391,7 @@ static ssize_t fail_of_gup_longterm_locked_store(struct kobject *kobj,
  VENDOR_MM_RW(fail_of_gup_longterm_locked);
  
  
@@ -6835,7 +7057,16 @@ index b390511..62526a2 100644
  {
  	*skip = true;
  
-@@ -455,42 +462,58 @@ static int vh_mm_init(void)
+@@ -403,7 +427,7 @@ static int init_get_kswapd_kcompactd_tasks(void)
+ 		 * assume we only have 1 kcompactd and kswapd
+ 		 * and they won't change later.
+ 		 */
+-		if (tsk->flags & PF_KSWAPD) {
++		if (is_kswapd(tsk)) {
+ 			tsk_kswapd = tsk;
+ 		} else if (is_kcompactd(tsk)) {
+ 			tsk_kcompactd = tsk;
+@@ -455,42 +479,58 @@ static int vh_mm_init(void)
  	if (ret)
  		goto out_err;
  
@@ -8238,7 +8469,7 @@ index 2ce39cd..003e340 100644
  static void exynos_ufs_swkeys_fips_self_test(void *data, struct ufs_hba *hba)
  {
 diff --git a/drivers/ufs/ufs-exynos.c b/drivers/ufs/ufs-exynos.c
-index f8f3754..0f1bbbf 100644
+index f8f3754..1f3f681 100644
 --- a/drivers/ufs/ufs-exynos.c
 +++ b/drivers/ufs/ufs-exynos.c
 @@ -28,7 +28,15 @@
@@ -8329,6 +8560,15 @@ index f8f3754..0f1bbbf 100644
  		/* update active lanes after pmc */
  		exynos_ufs_update_active_lanes(hba);
  
+@@ -932,7 +963,7 @@ static void exynos_ufs_set_nexus_t_task_mgmt(struct ufs_hba *hba,
+ 	struct exynos_ufs *ufs = to_exynos_ufs(hba);
+ 	u32 type;
+ 
+-	lockdep_assert_held(hba->host->host_lock);
++	lockdep_assert_held(&hba->host->host_lock);
+ 
+ 	if (!IS_C_STATE_ON(ufs) ||
+ 	    (ufs->h_state != H_LINK_BOOST &&
 @@ -1124,6 +1155,7 @@ static struct ufs_hba_variant_ops exynos_ufs_ops = {
  	.setup_clocks = exynos_ufs_setup_clocks,
  	.hce_enable_notify = exynos_ufs_hce_enable_notify,
@@ -8566,7 +8806,7 @@ index f3b8dc7..4c97394 100644
  
  static inline u32 Ch(u32 x, u32 y, u32 z)
 diff --git a/drivers/ufs/ufs-pixel.c b/drivers/ufs/ufs-pixel.c
-index fdd9a7a..aa7837b 100644
+index fdd9a7a..39b5faf 100644
 --- a/drivers/ufs/ufs-pixel.c
 +++ b/drivers/ufs/ufs-pixel.c
 @@ -8,6 +8,7 @@
@@ -8929,6 +9169,120 @@ index fdd9a7a..aa7837b 100644
  
  	INIT_WORK(&mgc->hibern8_work, pixel_mgc_hibern8_work);
  	snprintf(wq_name, ARRAY_SIZE(wq_name), "ufs_mgc_hibern8_work_%d",
+@@ -1024,9 +1119,9 @@ static ssize_t slowio_store(struct device *dev, struct device_attribute *_attr,
+ 	else if (value < PIXEL_MIN_SLOWIO_US)
+ 		return -EINVAL;
+ 
+-	spin_lock_irqsave(hba->host->host_lock, flags);
++	spin_lock_irqsave(&hba->host->host_lock, flags);
+ 	ufs->slowio[attr->optype][attr->systype] = value;
+-	spin_unlock_irqrestore(hba->host->host_lock, flags);
++	spin_unlock_irqrestore(&hba->host->host_lock, flags);
+ 
+ 	if (attr->systype == PIXEL_SLOWIO_US)
+ 		pixel_ufs_update_slowio_min_us(hba);
+@@ -1384,7 +1479,7 @@ static ssize_t _name##_show(struct device *dev,				\
+ 	struct pixel_ufs *ufs = to_pixel_ufs(hba);			\
+ 	unsigned long flags;						\
+ 	u64 val;							\
+-	spin_lock_irqsave(hba->host->host_lock, flags);			\
++	spin_lock_irqsave(&hba->host->host_lock, flags);			\
+ 	switch (_type_show) {						\
+ 	case REQ_SYSFS_MIN:						\
+ 		val = ufs->req_stats[_type_name].req_min;		\
+@@ -1403,7 +1498,7 @@ static ssize_t _name##_show(struct device *dev,				\
+ 		val = 0;						\
+ 		break;							\
+ 	}								\
+-	spin_unlock_irqrestore(hba->host->host_lock, flags);		\
++	spin_unlock_irqrestore(&hba->host->host_lock, flags);		\
+ 	return sprintf(buf, "%llu\n", val);				\
+ }									\
+ static DEVICE_ATTR_RO(_name)
+@@ -1435,9 +1530,9 @@ static ssize_t reset_req_status_store(struct device *dev,
+ 		return -EINVAL;
+ 	}
+ 
+-	spin_lock_irqsave(hba->host->host_lock, flags);
++	spin_lock_irqsave(&hba->host->host_lock, flags);
+ 	pixel_init_req_stats(hba);
+-	spin_unlock_irqrestore(hba->host->host_lock, flags);
++	spin_unlock_irqrestore(&hba->host->host_lock, flags);
+ 
+ 	return count;
+ }
+@@ -1510,9 +1605,9 @@ static ssize_t _name##_show(struct device *dev,			\
+ 	struct pixel_ufs *ufs = to_pixel_ufs(hba);		\
+ 	unsigned long flags;					\
+ 	u64 val;						\
+-	spin_lock_irqsave(hba->host->host_lock, flags);		\
++	spin_lock_irqsave(&hba->host->host_lock, flags);		\
+ 	val = ufs->curr_io_stats._type_show;		\
+-	spin_unlock_irqrestore(hba->host->host_lock, flags);	\
++	spin_unlock_irqrestore(&hba->host->host_lock, flags);	\
+ 	return sprintf(buf, "%llu\n", val);			\
+ }								\
+ static DEVICE_ATTR_RO(_name)
+@@ -1552,14 +1647,14 @@ static ssize_t reset_io_status_store(struct device *dev,
+ 	int cpu;
+ 	unsigned long flags;
+ 
+-	spin_lock_irqsave(hba->host->host_lock, flags);
++	spin_lock_irqsave(&hba->host->host_lock, flags);
+ 	if (ufs->io_stats)
+ 		for_each_possible_cpu(cpu)
+ 			memset(per_cpu_ptr(ufs->io_stats, cpu), 0,
+ 				sizeof(struct pixel_io_stats));
+ 	memset(&ufs->curr_io_stats, 0, sizeof(ufs->curr_io_stats));
+ 	memset(&ufs->prev_io_stats, 0, sizeof(ufs->prev_io_stats));
+-	spin_unlock_irqrestore(hba->host->host_lock, flags);
++	spin_unlock_irqrestore(&hba->host->host_lock, flags);
+ 
+ 	return count;
+ }
+@@ -1621,7 +1716,7 @@ static ssize_t _name##_show(struct device *dev,				\
+ 	unsigned long flags;						\
+ 	u64 val = 0;							\
+ 	int p;								\
+-	spin_lock_irqsave(hba->host->host_lock, flags);			\
++	spin_lock_irqsave(&hba->host->host_lock, flags);			\
+ 	switch (_type) {						\
+ 	case PIXEL_ERR_COUNT:						\
+ 		val = e->cnt;						\
+@@ -1632,7 +1727,7 @@ static ssize_t _name##_show(struct device *dev,				\
+ 		val = ktime_to_us(e->tstamp[p]);			\
+ 		break;							\
+ 	}								\
+-	spin_unlock_irqrestore(hba->host->host_lock, flags);		\
++	spin_unlock_irqrestore(&hba->host->host_lock, flags);		\
+ 	return snprintf(buf, PAGE_SIZE, "%llu\n", val);			\
+ }									\
+ static DEVICE_ATTR_RO(_name)
+@@ -1650,10 +1745,10 @@ static ssize_t reset_err_status_store(struct device *dev,
+ 	struct ufs_hba *hba = dev_get_drvdata(dev);
+ 	unsigned long flags;
+ 
+-	spin_lock_irqsave(hba->host->host_lock, flags);
++	spin_lock_irqsave(&hba->host->host_lock, flags);
+ 	memset(hba->ufs_stats.event, 0,
+ 			sizeof(struct ufs_event_hist) * UFS_EVT_CNT);
+-	spin_unlock_irqrestore(hba->host->host_lock, flags);
++	spin_unlock_irqrestore(&hba->host->host_lock, flags);
+ 
+ 	return count;
+ }
+@@ -1734,9 +1829,9 @@ static ssize_t _name##_show(struct device *dev,			\
+ 	struct pixel_ufs *ufs = to_pixel_ufs(hba);		\
+ 	unsigned long flags;					\
+ 	u64 val;						\
+-	spin_lock_irqsave(hba->host->host_lock, flags);		\
++	spin_lock_irqsave(&hba->host->host_lock, flags);		\
+ 	val = ufs->ufs_stats._name;				\
+-	spin_unlock_irqrestore(hba->host->host_lock, flags);	\
++	spin_unlock_irqrestore(&hba->host->host_lock, flags);	\
+ 	return sprintf(buf, "%llu\n", val);			\
+ }								\
+ static DEVICE_ATTR_RO(_name)
 @@ -1776,8 +1871,9 @@ static DEVICE_ATTR_RO(_name)
  
  PIXEL_HC_REG_ATTR(cap, _CONTROLLER_CAPABILITIES);

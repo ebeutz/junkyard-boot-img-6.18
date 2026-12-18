@@ -52,6 +52,11 @@ handled here rather than restored in the kernel, see kernel/patches/README.md):
     cookie; ACK keeps u64 *cookie): the ops wrap the existing handlers and
     record driver id -> cfg80211 cookie, and os_if/p2p translates in the
     ready-on-channel/expired/tx-status events and in the cancels.
+  * Linux 7.4: cfg80211's add/get/del_key take an enum nl80211_key_type in
+    place of bool pairwise (the wrappers pass type == PAIRWISE);
+    skb_unshare() is gone (its body is inlined in i_qdf_nbuf.h);
+    ndo_do_ioctl is gone (epping's private ioctls are fenced off on >= 7.4,
+    as hdd's already were on >= 5.15).
 ---
 diff --git a/qca-wifi-host-cmn/hif/src/hif_runtime_pm.c b/qca-wifi-host-cmn/hif/src/hif_runtime_pm.c
 index d1cb7f1..fe35630 100644
@@ -239,7 +244,7 @@ index ecc7114..df8cfa1 100644
  	} else {
  		spin_lock_bh(&lock->spinlock);
 diff --git a/qca-wifi-host-cmn/qdf/linux/src/i_qdf_nbuf.h b/qca-wifi-host-cmn/qdf/linux/src/i_qdf_nbuf.h
-index 7dab0fc..0598d63 100644
+index 7dab0fc..5713569 100644
 --- a/qca-wifi-host-cmn/qdf/linux/src/i_qdf_nbuf.h
 +++ b/qca-wifi-host-cmn/qdf/linux/src/i_qdf_nbuf.h
 @@ -823,7 +823,7 @@ __qdf_nbuf_t __qdf_nbuf_alloc_no_recycler(size_t size, int reserve, int align,
@@ -251,6 +256,27 @@ index 7dab0fc..0598d63 100644
   *
   * Return: cloned skb
   */
+@@ -1928,7 +1928,19 @@ __qdf_nbuf_unshare(struct sk_buff *skb)
+ 
+ 	__qdf_frag_count_dec(__qdf_nbuf_get_nr_frags(skb));
+ 
+-	skb_new = skb_unshare(skb, GFP_ATOMIC);
++	/*
++	 * junkyard: skb_unshare() is gone in 7.4; this is its body. A cloned skb
++	 * is copied and the shared one released; on copy failure NULL is
++	 * returned and the skb freed, as before.
++	 */
++	skb_new = skb;
++	if (skb_cloned(skb)) {
++		skb_new = skb_copy(skb, GFP_ATOMIC);
++		if (likely(skb_new))
++			consume_skb(skb);
++		else
++			kfree_skb(skb);
++	}
+ 	if (skb_new)
+ 		__qdf_frag_count_inc(__qdf_nbuf_get_nr_frags(skb_new));
+ 
 diff --git a/qca-wifi-host-cmn/qdf/linux/src/i_qdf_net_if.h b/qca-wifi-host-cmn/qdf/linux/src/i_qdf_net_if.h
 index 4725740..594b592 100644
 --- a/qca-wifi-host-cmn/qdf/linux/src/i_qdf_net_if.h
@@ -501,6 +527,30 @@ index c07a974..8f33c80 100644
  		OEM_TARGET_SIGNATURE,
  		OEM_TARGET_SIGNATURE_LEN);
  	caps->oem_target_type = wifi_pos_obj->oem_target_type;
+diff --git a/qca-wifi-host-cmn/utils/epping/src/epping_txrx.c b/qca-wifi-host-cmn/utils/epping/src/epping_txrx.c
+index 3c4d111..f2e975c 100644
+--- a/qca-wifi-host-cmn/utils/epping/src/epping_txrx.c
++++ b/qca-wifi-host-cmn/utils/epping/src/epping_txrx.c
+@@ -175,7 +175,7 @@ static struct net_device_stats *epping_get_stats(struct net_device *dev)
+ 	return &adapter->stats;
+ }
+ 
+-static int epping_ndev_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
++static int __maybe_unused epping_ndev_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
+ {
+ 	epping_adapter_t *adapter;
+ 	int ret = 0;
+@@ -351,7 +351,10 @@ static struct net_device_ops epping_drv_ops = {
+ 	.ndo_start_xmit = epping_hard_start_xmit,
+ 	.ndo_tx_timeout = epping_tx_queue_timeout,
+ 	.ndo_get_stats = epping_get_stats,
++#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 4, 0)
++	/* junkyard: 7.4 removed ndo_do_ioctl; epping's private ioctls go with it */
+ 	.ndo_do_ioctl = epping_ndev_ioctl,
++#endif
+ 	.ndo_set_mac_address = epping_set_mac_address,
+ 	.ndo_select_queue = NULL,
+ };
 diff --git a/qca-wifi-host-cmn/utils/host_diag_log/src/host_diag_log.c b/qca-wifi-host-cmn/utils/host_diag_log/src/host_diag_log.c
 index ff19de2..9ab4dcd 100644
 --- a/qca-wifi-host-cmn/utils/host_diag_log/src/host_diag_log.c
@@ -788,7 +838,7 @@ index c2244a8..3923706 100644
  #include <linux/string.h>
  #include <wlan_hdd_includes.h>
 diff --git a/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c b/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c
-index 62cf368..47fef80 100644
+index 62cf368..0f016a1 100644
 --- a/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c
 +++ b/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c
 @@ -7003,7 +7003,7 @@ __wlan_hdd_cfg80211_get_wifi_info(struct wiphy *wiphy,
@@ -821,7 +871,7 @@ index 62cf368..47fef80 100644
  	defined(CFG80211_TX_CONTROL_PORT_LINK_SUPPORT))
  static int wlan_hdd_cfg80211_tx_control_port(struct wiphy *wiphy,
  					     struct net_device *dev,
-@@ -24500,40 +24512,229 @@ bool wlan_hdd_cfg80211_rx_control_port(struct net_device *dev,
+@@ -24500,40 +24512,233 @@ bool wlan_hdd_cfg80211_rx_control_port(struct net_device *dev,
   * @key_mgmt_set_pmk = Set pmk key management
   * @update_connect_params = Update connect params
   */
@@ -855,25 +905,29 @@ index 62cf368..47fef80 100644
 +	return wlan_hdd_cfg80211_change_beacon(wiphy, dev, &info->beacon);
 +}
 +
-+static int jy618_wlan_hdd_cfg80211_add_key(struct wiphy *wiphy, struct wireless_dev *wdev, int link_id, u8 key_index, bool pairwise, const u8 *mac_addr, struct key_params *params)
++/*
++ * junkyard: 7.4 cfg80211 passes the key type as enum nl80211_key_type instead
++ * of bool pairwise; the driver only distinguishes pairwise from group.
++ */
++static int jy618_wlan_hdd_cfg80211_add_key(struct wiphy *wiphy, struct wireless_dev *wdev, int link_id, u8 key_index, enum nl80211_key_type type, const u8 *mac_addr, struct key_params *params)
 +{
 +	if (!wdev->netdev)
 +		return -EOPNOTSUPP;
-+	return wlan_hdd_cfg80211_add_key(wiphy, wdev->netdev, link_id, key_index, pairwise, mac_addr, params);
++	return wlan_hdd_cfg80211_add_key(wiphy, wdev->netdev, link_id, key_index, type == NL80211_KEYTYPE_PAIRWISE, mac_addr, params);
 +}
 +
-+static int jy618_wlan_hdd_cfg80211_get_key(struct wiphy *wiphy, struct wireless_dev *wdev, int link_id, u8 key_index, bool pairwise, const u8 *mac_addr, void *cookie, void (*callback)(void *cookie, struct key_params *))
++static int jy618_wlan_hdd_cfg80211_get_key(struct wiphy *wiphy, struct wireless_dev *wdev, int link_id, u8 key_index, enum nl80211_key_type type, const u8 *mac_addr, void *cookie, void (*callback)(void *cookie, struct key_params *))
 +{
 +	if (!wdev->netdev)
 +		return -EOPNOTSUPP;
-+	return wlan_hdd_cfg80211_get_key(wiphy, wdev->netdev, link_id, key_index, pairwise, mac_addr, cookie, callback);
++	return wlan_hdd_cfg80211_get_key(wiphy, wdev->netdev, link_id, key_index, type == NL80211_KEYTYPE_PAIRWISE, mac_addr, cookie, callback);
 +}
 +
-+static int jy618_wlan_hdd_cfg80211_del_key(struct wiphy *wiphy, struct wireless_dev *wdev, int link_id, u8 key_index, bool pairwise, const u8 *mac_addr)
++static int jy618_wlan_hdd_cfg80211_del_key(struct wiphy *wiphy, struct wireless_dev *wdev, int link_id, u8 key_index, enum nl80211_key_type type, const u8 *mac_addr)
 +{
 +	if (!wdev->netdev)
 +		return -EOPNOTSUPP;
-+	return wlan_hdd_cfg80211_del_key(wiphy, wdev->netdev, link_id, key_index, pairwise, mac_addr);
++	return wlan_hdd_cfg80211_del_key(wiphy, wdev->netdev, link_id, key_index, type == NL80211_KEYTYPE_PAIRWISE, mac_addr);
 +}
 +
 +static int jy618_wlan_hdd_cfg80211_set_wiphy_params(struct wiphy *wiphy, int radio_idx, u32 changed)
@@ -1067,7 +1121,7 @@ index 62cf368..47fef80 100644
  	.set_pmksa = wlan_hdd_cfg80211_set_pmksa,
  	.del_pmksa = wlan_hdd_cfg80211_del_pmksa,
  	.flush_pmksa = wlan_hdd_cfg80211_flush_pmksa,
-@@ -24569,7 +24770,7 @@ static struct cfg80211_ops wlan_hdd_cfg80211_ops = {
+@@ -24569,7 +24774,7 @@ static struct cfg80211_ops wlan_hdd_cfg80211_ops = {
  	.channel_switch = wlan_hdd_cfg80211_channel_switch,
  #endif
  #ifdef FEATURE_MONITOR_MODE_SUPPORT
@@ -1076,7 +1130,7 @@ index 62cf368..47fef80 100644
  #endif
  #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 5, 0)) || \
  	defined(CFG80211_ABORT_SCAN)
-@@ -24592,8 +24793,8 @@ static struct cfg80211_ops wlan_hdd_cfg80211_ops = {
+@@ -24592,8 +24797,8 @@ static struct cfg80211_ops wlan_hdd_cfg80211_ops = {
  	.del_nan_func = wlan_hdd_cfg80211_del_nan_func,
  	.nan_change_conf = wlan_hdd_cfg80211_nan_change_conf,
  #endif

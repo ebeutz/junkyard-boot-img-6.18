@@ -96,9 +96,10 @@ KERNEL_KCONFIG_VARS = \
 KERNEL_EXT_MODULES_MK = $(REPO)/kernel/kbuild/lynx-modules.mk
 # In-tree modules the device ships beside the GKI ones (gs201's GS201_MODULE_OUTS),
 # plus the panthor GPU driver and the DRM helpers it needs (lynx_gpu_defconfig),
-# and the DRM client + fbdev helpers behind fbcon (custom_defconfig).
+# and the TTM fbdev helper behind fbcon (custom_defconfig). The DRM client
+# library fbcon also needs is built in on 7.4: the built-in
+# DRM_GEM_SHMEM_HELPER selects DRM_CLIENT_LIB once DRM_FBDEV_EMULATION is on.
 KERNEL_VENDOR_INTREE_MODULES := \
-	drivers/gpu/drm/clients/drm_client_lib.ko \
 	drivers/gpu/drm/display/drm_display_helper.ko \
 	drivers/gpu/drm/drm_exec.ko \
 	drivers/gpu/drm/drm_gpuvm.ko \

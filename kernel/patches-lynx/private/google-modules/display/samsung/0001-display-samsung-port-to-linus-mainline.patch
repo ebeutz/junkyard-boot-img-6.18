@@ -70,6 +70,11 @@ handled here rather than restored in the kernel, see kernel/patches/README.md):
     using devm_drm_panel_alloc()) now sets that bridge up as
     __devm_drm_bridge_alloc() would, minus the allocation: list head, NULL
     container, empty funcs, of_node and a refcount of 1.
+  * Linux 7.4: drm_crtc_funcs/drm_plane_funcs.reset are replaced by
+    .atomic_create_state, which returns a fresh state that the core installs
+    (and frees the old one itself). exynos_drm_crtc/plane allocate their
+    subclassed state there with the defaults reset() gave it.
+    drm/drm_fb_helper.h is gone; exynos_drm_fb.c no longer includes it.
 ---
 diff --git a/Kbuild b/Kbuild
 new file mode 100644
@@ -279,7 +284,7 @@ index 1914036..5a3a3dc 100644
  {
  	const struct drm_connector *conn;
 diff --git a/exynos_drm_crtc.c b/exynos_drm_crtc.c
-index aa75674..d02e3ec 100644
+index aa75674..4786002 100644
 --- a/exynos_drm_crtc.c
 +++ b/exynos_drm_crtc.c
 @@ -40,7 +40,7 @@ enum crtc_active_state {
@@ -327,7 +332,43 @@ index aa75674..d02e3ec 100644
  {
  	struct drm_crtc_state *old_crtc_state = drm_atomic_get_old_crtc_state(state, crtc);
  	struct exynos_drm_crtc *exynos_crtc = to_exynos_crtc(crtc);
-@@ -477,18 +477,18 @@ exynos_drm_crtc_duplicate_state(struct drm_crtc *crtc)
+@@ -403,22 +403,23 @@ static void exynos_drm_crtc_destroy_state(struct drm_crtc *crtc,
+ 	kfree(exynos_crtc_state);
+ }
+ 
+-static void exynos_drm_crtc_reset(struct drm_crtc *crtc)
++/*
++ * junkyard: 7.4 replaced drm_crtc_funcs.reset with .atomic_create_state. The
++ * core now frees the old state and installs the returned one, so this only
++ * allocates the subclassed state, with the same defaults reset() gave it.
++ */
++static struct drm_crtc_state *exynos_drm_crtc_create_state(struct drm_crtc *crtc)
+ {
+ 	struct exynos_drm_crtc_state *exynos_crtc_state;
+ 
+-	if (crtc->state) {
+-		exynos_drm_crtc_destroy_state(crtc, crtc->state);
+-		crtc->state = NULL;
+-	}
+-
+ 	exynos_crtc_state = kzalloc(sizeof(*exynos_crtc_state), GFP_KERNEL);
+-	if (exynos_crtc_state) {
+-		exynos_crtc_state->dqe.enabled = true;
+-		__drm_atomic_helper_crtc_reset(crtc, &exynos_crtc_state->base);
+-	} else {
+-		pr_err("failed to allocate exynos crtc state\n");
+-	}
++	if (!exynos_crtc_state)
++		return ERR_PTR(-ENOMEM);
++
++	exynos_crtc_state->dqe.enabled = true;
++	__drm_atomic_helper_crtc_state_init(&exynos_crtc_state->base, crtc);
++
++	return &exynos_crtc_state->base;
+ }
+ 
+ static struct drm_crtc_state *
+@@ -477,18 +478,18 @@ exynos_drm_crtc_duplicate_state(struct drm_crtc *crtc)
  	return &copy->base;
  }
  
@@ -349,7 +390,7 @@ index aa75674..d02e3ec 100644
  	if (!state)
  		return ERR_PTR(-ENOMEM);
  
-@@ -502,7 +502,7 @@ struct drm_atomic_state
+@@ -502,7 +503,7 @@ struct drm_atomic_state
  
  	if (!crtc_state->active) {
  		if (!atomic_read(&decon->recovery.recovering)) {
@@ -358,7 +399,7 @@ index aa75674..d02e3ec 100644
  			return NULL;
  		}
  		pr_warn("crtc[%s]: skipping duplication of inactive crtc state\n", crtc->name);
-@@ -523,14 +523,14 @@ struct drm_atomic_state
+@@ -523,14 +524,14 @@ struct drm_atomic_state
  
  free_state:
  	if (err < 0) {
@@ -375,7 +416,7 @@ index aa75674..d02e3ec 100644
  *exynos_crtc_suspend(struct drm_crtc *crtc,
  			struct drm_modeset_acquire_ctx *ctx)
  {
-@@ -539,16 +539,16 @@ struct drm_atomic_state
+@@ -539,16 +540,16 @@ struct drm_atomic_state
  	struct drm_connector_state *conn_state;
  	struct drm_plane *plane;
  	struct drm_plane_state *plane_state;
@@ -395,7 +436,7 @@ index aa75674..d02e3ec 100644
  		return ERR_PTR(-ENOMEM);
  	}
  	state->acquire_ctx = ctx;
-@@ -590,22 +590,22 @@ retry:
+@@ -590,22 +591,22 @@ retry:
  	ret = drm_atomic_commit(state);
  out:
  	if (ret == -EDEADLK) {
@@ -423,7 +464,16 @@ index aa75674..d02e3ec 100644
  				struct drm_modeset_acquire_ctx *ctx)
  {
  	return drm_atomic_helper_commit_duplicated_state(state, ctx);
-@@ -1274,7 +1274,7 @@ void exynos_drm_crtc_te_handler(struct drm_crtc *crtc)
+@@ -880,7 +881,7 @@ static int exynos_drm_crtc_late_register(struct drm_crtc *crtc)
+ static const struct drm_crtc_funcs exynos_crtc_funcs = {
+ 	.set_config		= drm_atomic_helper_set_config,
+ 	.page_flip		= drm_atomic_helper_page_flip,
+-	.reset			= exynos_drm_crtc_reset,
++	.atomic_create_state	= exynos_drm_crtc_create_state,
+ 	.atomic_duplicate_state	= exynos_drm_crtc_duplicate_state,
+ 	.atomic_destroy_state	= exynos_drm_crtc_destroy_state,
+ 	.atomic_set_property	= exynos_drm_crtc_set_property,
+@@ -1274,7 +1275,7 @@ void exynos_drm_crtc_te_handler(struct drm_crtc *crtc)
  		exynos_crtc->ops->te_handler(exynos_crtc);
  }
  
@@ -432,7 +482,7 @@ index aa75674..d02e3ec 100644
  {
  	struct drm_crtc *crtc;
  	struct drm_crtc_state *old_crtc_state, *new_crtc_state;
-@@ -1319,7 +1319,7 @@ bool exynos_crtc_needs_disable(struct drm_crtc_state *old_state,
+@@ -1319,7 +1320,7 @@ bool exynos_crtc_needs_disable(struct drm_crtc_state *old_state,
  }
  
  void exynos_crtc_set_mode(struct drm_device *dev,
@@ -1280,18 +1330,19 @@ index 35244d6..78c7283 100644
  
  #ifdef CONFIG_PM
 diff --git a/exynos_drm_fb.c b/exynos_drm_fb.c
-index be52265..fdfd6bd 100644
+index be52265..6fdd6b0 100644
 --- a/exynos_drm_fb.c
 +++ b/exynos_drm_fb.c
-@@ -18,6 +18,7 @@
+@@ -18,7 +18,7 @@
  #include <drm/drm_bridge.h>
  #include <drm/drm_crtc.h>
  #include <drm/drm_crtc_helper.h>
+-#include <drm/drm_fb_helper.h>
 +#include <drm/drm_damage_helper.h>
- #include <drm/drm_fb_helper.h>
  #include <drm/drm_fourcc.h>
  #include <drm/drm_fourcc_gs101.h>
-@@ -46,13 +47,21 @@
+ #include <drm/drm_gem_framebuffer_helper.h>
+@@ -46,13 +46,21 @@
  
  extern const struct dpp_restriction dpp_drv_data;
  
@@ -1313,7 +1364,7 @@ index be52265..fdfd6bd 100644
  			    const struct drm_mode_fb_cmd2 *mode_cmd,
  			    struct drm_gem_object **obj,
  			    int count)
-@@ -68,7 +77,7 @@ exynos_drm_framebuffer_init(struct drm_device *dev,
+@@ -68,7 +76,7 @@ exynos_drm_framebuffer_init(struct drm_device *dev,
  	for (i = 0; i < count; i++)
  		fb->obj[i] = obj[i];
  
@@ -1322,7 +1373,7 @@ index be52265..fdfd6bd 100644
  
  	ret = drm_framebuffer_init(dev, fb, &exynos_drm_fb_funcs);
  	if (ret < 0) {
-@@ -126,9 +135,9 @@ static size_t get_plane_size(const struct drm_mode_fb_cmd2 *mode_cmd, u32 idx,
+@@ -126,9 +134,9 @@ static size_t get_plane_size(const struct drm_mode_fb_cmd2 *mode_cmd, u32 idx,
  
  static struct drm_framebuffer *
  exynos_user_fb_create(struct drm_device *dev, struct drm_file *file_priv,
@@ -1333,7 +1384,7 @@ index be52265..fdfd6bd 100644
  	struct drm_gem_object *obj[MAX_FB_BUFFER] = { 0 };
  	struct drm_framebuffer *fb;
  	size_t size;
-@@ -180,7 +189,7 @@ exynos_user_fb_create(struct drm_device *dev, struct drm_file *file_priv,
+@@ -180,7 +188,7 @@ exynos_user_fb_create(struct drm_device *dev, struct drm_file *file_priv,
  	DRM_DEBUG("offset(%d), handle(%d), size(%lu)\n", mode_cmd->offsets[0],
  			mode_cmd->handles[0], size);
  
@@ -1342,7 +1393,7 @@ index be52265..fdfd6bd 100644
  	if (IS_ERR(fb)) {
  		ret = PTR_ERR(fb);
  		goto err;
-@@ -197,12 +206,12 @@ err:
+@@ -197,12 +205,12 @@ err:
  }
  
  static const struct drm_format_info *
@@ -1358,7 +1409,7 @@ index be52265..fdfd6bd 100644
  		if (info->format == DRM_FORMAT_BGRA8888)
  			return info;
  
-@@ -339,7 +348,7 @@ static void wb_conn_state_to_win_config(struct dpu_bts_win_config *win_config,
+@@ -339,7 +347,7 @@ static void wb_conn_state_to_win_config(struct dpu_bts_win_config *win_config,
  }
  
  static void exynos_atomic_bts_pre_update(struct drm_device *dev,
@@ -1367,7 +1418,7 @@ index be52265..fdfd6bd 100644
  {
  	struct decon_device *decon;
  	struct drm_crtc *crtc;
-@@ -466,7 +475,7 @@ static void exynos_atomic_bts_pre_update(struct drm_device *dev,
+@@ -466,7 +474,7 @@ static void exynos_atomic_bts_pre_update(struct drm_device *dev,
  }
  
  static void exynos_atomic_bts_post_update(struct drm_device *dev,
@@ -1376,7 +1427,7 @@ index be52265..fdfd6bd 100644
  {
  	struct decon_device *decon;
  	struct drm_crtc *crtc;
-@@ -583,7 +592,7 @@ static void exynos_rmem_free(struct decon_device *decon)
+@@ -583,7 +591,7 @@ static void exynos_rmem_free(struct decon_device *decon)
  }
  
  static void
@@ -1385,7 +1436,7 @@ index be52265..fdfd6bd 100644
  			unsigned int *disabling_crtc_mask)
  {
  	struct decon_device *decon;
-@@ -771,7 +780,7 @@ exynos_disable_outputs(struct drm_device *dev, struct drm_atomic_state *old_stat
+@@ -771,7 +779,7 @@ exynos_disable_outputs(struct drm_device *dev, struct drm_atomic_state *old_stat
   * PM since planes updates then only happen when the CRTC is actually enabled.
   */
  static void exynos_drm_atomic_helper_commit_modeset_disables(struct drm_device *dev,
@@ -1394,7 +1445,7 @@ index be52265..fdfd6bd 100644
  {
  	exynos_disable_outputs(dev, old_state, disabling_crtc_mask);
  
-@@ -781,7 +790,7 @@ static void exynos_drm_atomic_helper_commit_modeset_disables(struct drm_device *
+@@ -781,7 +789,7 @@ static void exynos_drm_atomic_helper_commit_modeset_disables(struct drm_device *
  	exynos_crtc_set_mode(dev, old_state);
  }
  
@@ -1541,10 +1592,63 @@ index eb6744e..e1232ca 100644
  out_drop_locks:
  	drm_modeset_drop_locks(&ctx);
 diff --git a/exynos_drm_plane.c b/exynos_drm_plane.c
-index b34b299..019e50f 100644
+index b34b299..ea1cd53 100644
 --- a/exynos_drm_plane.c
 +++ b/exynos_drm_plane.c
-@@ -397,7 +397,7 @@ exynos_plane_update_hdr_params(struct exynos_drm_plane_state *exynos_state)
+@@ -81,25 +81,29 @@ static void exynos_drm_plane_destroy_state(struct drm_plane *plane,
+ 	kfree(old_exynos_state);
+ }
+ 
+-static void exynos_drm_plane_reset(struct drm_plane *plane)
++/*
++ * junkyard: 7.4 replaced drm_plane_funcs.reset with .atomic_create_state. The
++ * core now frees the old state and installs the returned one; the defaults
++ * are the ones reset() set.
++ */
++static struct drm_plane_state *exynos_drm_plane_create_state(struct drm_plane *plane)
+ {
+ 	struct exynos_drm_plane *exynos_plane = to_exynos_plane(plane);
+ 	struct exynos_drm_plane_state *exynos_state;
+-
+-	if (plane->state) {
+-		exynos_drm_plane_destroy_state(plane, plane->state);
+-		plane->state = NULL;
+-	}
++	struct drm_plane_state *state;
+ 
+ 	exynos_state = kzalloc(sizeof(*exynos_state), GFP_KERNEL);
+-	if (exynos_state) {
+-		plane->state = &exynos_state->base;
+-		plane->state->plane = plane;
+-		plane->state->zpos = exynos_plane->index;
+-		plane->state->normalized_zpos = exynos_plane->index;
+-		plane->state->alpha = DRM_BLEND_ALPHA_OPAQUE;
+-		plane->state->pixel_blend_mode = DRM_MODE_BLEND_PREMULTI;
+-	}
++	if (!exynos_state)
++		return ERR_PTR(-ENOMEM);
++
++	state = &exynos_state->base;
++	state->plane = plane;
++	state->zpos = exynos_plane->index;
++	state->normalized_zpos = exynos_plane->index;
++	state->alpha = DRM_BLEND_ALPHA_OPAQUE;
++	state->pixel_blend_mode = DRM_MODE_BLEND_PREMULTI;
++
++	return state;
+ }
+ 
+ static int
+@@ -308,7 +312,7 @@ static struct drm_plane_funcs exynos_plane_funcs = {
+ 	.update_plane		= drm_atomic_helper_update_plane,
+ 	.disable_plane		= drm_atomic_helper_disable_plane,
+ 	.destroy		= drm_plane_cleanup,
+-	.reset			= exynos_drm_plane_reset,
++	.atomic_create_state	= exynos_drm_plane_create_state,
+ 	.atomic_duplicate_state	= exynos_drm_plane_duplicate_state,
+ 	.atomic_destroy_state	= exynos_drm_plane_destroy_state,
+ 	.atomic_set_property	= exynos_drm_plane_set_property,
+@@ -397,7 +401,7 @@ exynos_plane_update_hdr_params(struct exynos_drm_plane_state *exynos_state)
  #endif
  
  static int exynos_plane_atomic_check(struct drm_plane *plane,
@@ -1553,7 +1657,7 @@ index b34b299..019e50f 100644
  {
  	struct drm_plane_state *state = drm_atomic_get_new_plane_state(atomic_state, plane);
  	struct exynos_drm_plane *exynos_plane = to_exynos_plane(plane);
-@@ -465,7 +465,7 @@ static void exynos_plane_disable(struct drm_plane *plane, struct drm_crtc *crtc)
+@@ -465,7 +469,7 @@ static void exynos_plane_disable(struct drm_plane *plane, struct drm_crtc *crtc)
  }
  
  static void exynos_plane_atomic_update(struct drm_plane *plane,
@@ -1562,7 +1666,7 @@ index b34b299..019e50f 100644
  {
  	struct drm_plane_state *state = plane->state;
  	struct exynos_drm_crtc *exynos_crtc;
-@@ -483,7 +483,7 @@ static void exynos_plane_atomic_update(struct drm_plane *plane,
+@@ -483,7 +487,7 @@ static void exynos_plane_atomic_update(struct drm_plane *plane,
  }
  
  static void exynos_plane_atomic_disable(struct drm_plane *plane,
