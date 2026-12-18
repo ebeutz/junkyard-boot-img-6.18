@@ -65,6 +65,11 @@ handled here rather than restored in the kernel, see kernel/patches/README.md):
     needs no TTM memory management) and calls drm_client_setup() after
     drm_dev_register(). Kconfig: DRM_SAMSUNG selects DRM_CLIENT_SELECTION
     and, with DRM_FBDEV_EMULATION, DRM_TTM_HELPER.
+  * Linux 7.4: drm_panel's refcount and container moved into its embedded
+    drm_bridge. jy_drm_panel_init() (this driver embeds its panel rather than
+    using devm_drm_panel_alloc()) now sets that bridge up as
+    __devm_drm_bridge_alloc() would, minus the allocation: list head, NULL
+    container, empty funcs, of_node and a refcount of 1.
 ---
 diff --git a/Kbuild b/Kbuild
 new file mode 100644
@@ -2279,7 +2284,7 @@ index 0000000..6fcf791
 +  -I$(ROOT_DIR)/private/google-modules/soc/gs/include/linus-compat
 +endif
 diff --git a/panel/panel-samsung-drv.c b/panel/panel-samsung-drv.c
-index e08a4c5..b725c36 100644
+index e08a4c5..e23ee39 100644
 --- a/panel/panel-samsung-drv.c
 +++ b/panel/panel-samsung-drv.c
 @@ -9,6 +9,9 @@
@@ -2292,7 +2297,15 @@ index e08a4c5..b725c36 100644
  #include <linux/init.h>
  #include <linux/kernel.h>
  #include <linux/module.h>
-@@ -34,6 +37,80 @@
+@@ -21,6 +24,7 @@
+ #include <drm/drm_atomic_helper.h>
+ #include <drm/drm_encoder.h>
+ #include <drm/drm_mipi_dsi.h>
++#include <drm/drm_bridge.h>
+ #include <drm/drm_panel.h>
+ #include <drm/drm_print.h>
+ #include <drm/drm_probe_helper.h>
+@@ -34,6 +38,92 @@
  #include "../exynos_drm_dsim.h"
  #include "../exynos_drm_dqe.h"
  #include "panel-samsung-drv.h"
@@ -2357,6 +2370,8 @@ index e08a4c5..b725c36 100644
 + * the final put (if any) only kfree()s the NULL container -- the 6.18 lifetime
 + * model, where the embedding struct owns the panel.
 + */
++static const struct drm_bridge_funcs jy_drm_panel_bridge_funcs;
++
 +static void jy_drm_panel_init(struct drm_panel *panel, struct device *dev,
 +			      const struct drm_panel_funcs *funcs,
 +			      int connector_type)
@@ -2367,13 +2382,23 @@ index e08a4c5..b725c36 100644
 +	panel->dev = dev;
 +	panel->funcs = funcs;
 +	panel->connector_type = connector_type;
-+	panel->container = NULL;
-+	kref_init(&panel->refcount);
++	/*
++	 * junkyard (Linux 7.4): the refcount and container moved into the
++	 * panel's embedded bridge (drm_panel_get()/put() are drm_bridge_get()/
++	 * put() on it). Set the bridge up as __devm_drm_bridge_alloc() would,
++	 * minus the allocation, so a final put unlinks it, finds no destroy
++	 * hook and kfree()s the NULL container.
++	 */
++	INIT_LIST_HEAD(&panel->bridge.list);
++	panel->bridge.container = NULL;
++	panel->bridge.funcs = &jy_drm_panel_bridge_funcs;
++	panel->bridge.of_node = dev->of_node;
++	kref_init(&panel->bridge.refcount);
 +}
  
  #define PANEL_ID_REG		0xA1
  #define PANEL_ID_LEN		7
-@@ -2926,7 +3003,7 @@ static int exynos_drm_connector_check_mode(struct exynos_panel *ctx,
+@@ -2926,7 +3016,7 @@ static int exynos_drm_connector_check_mode(struct exynos_panel *ctx,
   * connector state (without adjusted mode), or to decide if modeset may be required
   */
  static int exynos_drm_connector_atomic_check(struct drm_connector *connector,
@@ -2382,7 +2407,7 @@ index e08a4c5..b725c36 100644
  {
  	struct exynos_drm_connector *exynos_connector = to_exynos_connector(connector);
  	struct exynos_panel *ctx = exynos_connector_to_panel(exynos_connector);
-@@ -4114,6 +4191,7 @@ static void exynos_panel_node_attach(struct exynos_drm_connector *exynos_connect
+@@ -4114,6 +4204,7 @@ static void exynos_panel_node_attach(struct exynos_drm_connector *exynos_connect
  }
  
  static int exynos_panel_bridge_attach(struct drm_bridge *bridge,
@@ -2390,7 +2415,7 @@ index e08a4c5..b725c36 100644
  				      enum drm_bridge_attach_flags flags)
  {
  	struct drm_device *dev = bridge->dev;
-@@ -4158,7 +4236,7 @@ static void exynos_panel_bridge_detach(struct drm_bridge *bridge)
+@@ -4158,7 +4249,7 @@ static void exynos_panel_bridge_detach(struct drm_bridge *bridge)
  }
  
  static void exynos_panel_bridge_enable(struct drm_bridge *bridge,
@@ -2399,7 +2424,7 @@ index e08a4c5..b725c36 100644
  {
  	struct exynos_panel *ctx = bridge_to_exynos_panel(bridge);
  	struct dsim_device *dsim = host_to_dsi(to_mipi_dsi_device(ctx->dev)->host);
-@@ -4246,7 +4324,7 @@ static int exynos_panel_bridge_atomic_check(struct drm_bridge *bridge,
+@@ -4246,7 +4337,7 @@ static int exynos_panel_bridge_atomic_check(struct drm_bridge *bridge,
  					    struct drm_connector_state *conn_state)
  {
  	struct exynos_panel *ctx = bridge_to_exynos_panel(bridge);
@@ -2408,7 +2433,7 @@ index e08a4c5..b725c36 100644
  	struct exynos_drm_connector_state *exynos_conn_state =
  						to_exynos_connector_state(conn_state);
  	const struct drm_display_mode *current_mode = &ctx->current_mode->mode;
-@@ -4396,7 +4474,7 @@ static int exynos_panel_bridge_atomic_check(struct drm_bridge *bridge,
+@@ -4396,7 +4487,7 @@ static int exynos_panel_bridge_atomic_check(struct drm_bridge *bridge,
  }
  
  static void exynos_panel_bridge_pre_enable(struct drm_bridge *bridge,
@@ -2417,7 +2442,7 @@ index e08a4c5..b725c36 100644
  {
  	struct exynos_panel *ctx = bridge_to_exynos_panel(bridge);
  
-@@ -4411,7 +4489,7 @@ static void exynos_panel_bridge_pre_enable(struct drm_bridge *bridge,
+@@ -4411,7 +4502,7 @@ static void exynos_panel_bridge_pre_enable(struct drm_bridge *bridge,
  }
  
  static void exynos_panel_bridge_disable(struct drm_bridge *bridge,
@@ -2426,7 +2451,7 @@ index e08a4c5..b725c36 100644
  {
  	struct exynos_panel *ctx = bridge_to_exynos_panel(bridge);
  	const struct drm_connector_state *conn_state = ctx->exynos_connector.base.state;
-@@ -4475,7 +4553,7 @@ static void exynos_panel_bridge_disable(struct drm_bridge *bridge,
+@@ -4475,7 +4566,7 @@ static void exynos_panel_bridge_disable(struct drm_bridge *bridge,
  }
  
  static void exynos_panel_bridge_post_disable(struct drm_bridge *bridge,
@@ -2435,7 +2460,7 @@ index e08a4c5..b725c36 100644
  {
  	struct exynos_panel *ctx = bridge_to_exynos_panel(bridge);
  
-@@ -5309,7 +5387,7 @@ static const struct drm_bridge_funcs exynos_panel_bridge_funcs = {
+@@ -5309,7 +5400,7 @@ static const struct drm_bridge_funcs exynos_panel_bridge_funcs = {
  	.atomic_post_disable = exynos_panel_bridge_post_disable,
  	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
  	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
@@ -2444,7 +2469,7 @@ index e08a4c5..b725c36 100644
  	.mode_set = exynos_panel_bridge_mode_set,
  };
  
-@@ -5799,7 +5877,7 @@ int exynos_panel_common_init(struct mipi_dsi_device *dsi,
+@@ -5799,7 +5890,7 @@ int exynos_panel_common_init(struct mipi_dsi_device *dsi,
  	mutex_init(&ctx->bl_state_lock);
  	mutex_init(&ctx->lp_state_lock);
  

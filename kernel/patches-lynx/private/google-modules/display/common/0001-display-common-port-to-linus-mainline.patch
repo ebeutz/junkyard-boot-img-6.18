@@ -24,6 +24,11 @@ handled here rather than restored in the kernel, see kernel/patches/README.md):
     tools/bazel2kbuild.py, for the make-only build (kernel/kbuild.mk):
       gs_drm/Kbuild
       gs_panel/Kbuild
+  * Linux 7.4: drm_panel's refcount and container moved into its embedded
+    drm_bridge. jy_drm_panel_init() (this driver embeds its panel rather than
+    using devm_drm_panel_alloc()) now sets that bridge up as
+    __devm_drm_bridge_alloc() would, minus the allocation: list head, NULL
+    container, empty funcs, of_node and a refcount of 1.
 ---
 diff --git a/gs_drm/Kbuild b/gs_drm/Kbuild
 new file mode 100644
@@ -223,7 +228,7 @@ index 92167d0..c139570 100644
  	.mode_set = gs_panel_bridge_mode_set,
  #endif
 diff --git a/gs_panel/gs_panel.c b/gs_panel/gs_panel.c
-index 87ad3be..4a3f4e5 100644
+index 87ad3be..70aaee5 100644
 --- a/gs_panel/gs_panel.c
 +++ b/gs_panel/gs_panel.c
 @@ -8,6 +8,8 @@
@@ -235,7 +240,7 @@ index 87ad3be..4a3f4e5 100644
  #include "gs_panel/gs_panel.h"
  
  #include <linux/delay.h>
-@@ -30,6 +32,31 @@
+@@ -30,6 +32,43 @@
  #include "gs_drm/gs_fault_event.h"
  #include "gs_panel_internal.h"
  #include "gs_panel/gs_panel_funcs_defaults.h"
@@ -251,6 +256,8 @@ index 87ad3be..4a3f4e5 100644
 + * the final put (if any) only kfree()s the NULL container -- the 6.18 lifetime
 + * model, where the embedding struct owns the panel.
 + */
++static const struct drm_bridge_funcs jy_drm_panel_bridge_funcs;
++
 +static void jy_drm_panel_init(struct drm_panel *panel, struct device *dev,
 +			      const struct drm_panel_funcs *funcs,
 +			      int connector_type)
@@ -261,13 +268,23 @@ index 87ad3be..4a3f4e5 100644
 +	panel->dev = dev;
 +	panel->funcs = funcs;
 +	panel->connector_type = connector_type;
-+	panel->container = NULL;
-+	kref_init(&panel->refcount);
++	/*
++	 * junkyard (Linux 7.4): the refcount and container moved into the
++	 * panel's embedded bridge (drm_panel_get()/put() are drm_bridge_get()/
++	 * put() on it). Set the bridge up as __devm_drm_bridge_alloc() would,
++	 * minus the allocation, so a final put unlinks it, finds no destroy
++	 * hook and kfree()s the NULL container.
++	 */
++	INIT_LIST_HEAD(&panel->bridge.list);
++	panel->bridge.container = NULL;
++	panel->bridge.funcs = &jy_drm_panel_bridge_funcs;
++	panel->bridge.of_node = dev->of_node;
++	kref_init(&panel->bridge.refcount);
 +}
  
  /* CONSTANTS */
  
-@@ -1634,7 +1661,7 @@ static void gs_panel_common_work(struct work_struct *work)
+@@ -1634,7 +1673,7 @@ static void gs_panel_common_work(struct work_struct *work)
  			      msecs_to_jiffies(ctx->common_work.delay_ms));
  }
  
@@ -276,7 +293,7 @@ index 87ad3be..4a3f4e5 100644
  					   bool enabled,
  					   enum gs_drm_connector_lhbm_hist_roi_type roi_type,
  					   int circle_d, int circle_r)
-@@ -1686,7 +1713,7 @@ int gs_panel_allocate_color_data(struct gs_panel *ctx, enum color_data_type opti
+@@ -1686,7 +1725,7 @@ int gs_panel_allocate_color_data(struct gs_panel *ctx, enum color_data_type opti
  	} else if (option > COLOR_DATA_TYPE_MAX) {
  		mutex_lock(&ctx->mode_lock);
  		ctx->color_data.size = 0;
@@ -285,7 +302,7 @@ index 87ad3be..4a3f4e5 100644
  		kfree(ctx->color_data.data);
  		ctx->color_data.data = NULL;
  		mutex_unlock(&ctx->mode_lock);
-@@ -2444,7 +2471,7 @@ int gs_dsi_panel_common_init(struct mipi_dsi_device *dsi, struct gs_panel *ctx)
+@@ -2444,7 +2483,7 @@ int gs_dsi_panel_common_init(struct mipi_dsi_device *dsi, struct gs_panel *ctx)
  	mutex_init(&ctx->bl_state_lock);
  
  	/* Initialize panel */
