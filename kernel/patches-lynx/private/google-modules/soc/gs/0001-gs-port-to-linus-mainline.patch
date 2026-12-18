@@ -182,6 +182,12 @@ Compiled out (ACK-only, stats/debug/tuning; details at each site):
     (G3D, G3DL2) as common-clk clocks through cal_dfs_get_rate/set_rate,
     so panthor can take them from the device tree. kbase drove cal-if
     directly and had no use for it.
+  * Linux 7.4: drivers/thermal/samsung's EXYNOS_ACPM_THERMAL is renamed
+    GS_ACPM_THERMAL. 7.4 added an upstream symbol of that name for its own
+    exynos_acpm_thermal driver, and with the vendor Kconfig merged into the
+    kernel's, gs201_defconfig's =m built that driver as well, against an
+    exynos-acpm protocol this kernel does not have (modpost: undefined
+    devm_acpm_get_by_phandle).
 ---
 diff --git a/BUILD.bazel b/BUILD.bazel
 index f764500..4861b82 100644
@@ -7297,6 +7303,24 @@ index 48891fe..d7ad056 100644
  }
  
  static struct platform_driver s2mpg13_spmic_thermal_driver = {
+diff --git a/drivers/thermal/samsung/Kconfig b/drivers/thermal/samsung/Kconfig
+index 42de437..c25bac4 100644
+--- a/drivers/thermal/samsung/Kconfig
++++ b/drivers/thermal/samsung/Kconfig
+@@ -10,7 +10,12 @@ config GS_THERMAL_V3
+ 	  This driver uses the GS thermal APIs and TMU configuration
+ 	  data from the supported SoCs.
+ 
+-config EXYNOS_ACPM_THERMAL
++# junkyard: renamed from EXYNOS_ACPM_THERMAL. Linux 7.4 added an upstream
++# EXYNOS_ACPM_THERMAL (drivers/thermal/samsung/exynos_acpm_thermal.c, for the
++# upstream exynos-acpm protocol). The vendor Kconfig is merged into the
++# kernel's, so the shared name let gs201_defconfig's =m build that upstream
++# driver too, against an ACPM protocol this kernel does not have.
++config GS_ACPM_THERMAL
+ 	tristate "Exynos ACPM TMU plug-in support"
+ 	depends on GS_THERMAL_V3
+ 	help
 diff --git a/drivers/thermal/samsung/exynos_cpu_cooling.c b/drivers/thermal/samsung/exynos_cpu_cooling.c
 index 2e22f72..0650874 100644
 --- a/drivers/thermal/samsung/exynos_cpu_cooling.c
@@ -7414,17 +7438,19 @@ index 325b829..4927d37 100644
  	if (IS_ERR(cool_dev)) {
  		pr_warn("%s: register cooling device %s failed\n", __func__,
 diff --git a/drivers/thermal/samsung/gs_tmu_v3.c b/drivers/thermal/samsung/gs_tmu_v3.c
-index 83bced9..bad5cfd 100644
+index 83bced9..7ba3ab3 100644
 --- a/drivers/thermal/samsung/gs_tmu_v3.c
 +++ b/drivers/thermal/samsung/gs_tmu_v3.c
-@@ -34,6 +34,7 @@
+@@ -34,7 +34,8 @@
  #endif
  
  #include <thermal_core.h>
+-#if IS_ENABLED(CONFIG_EXYNOS_ACPM_THERMAL)
 +#include <soc/google/gs_thermal_compat.h>
- #if IS_ENABLED(CONFIG_EXYNOS_ACPM_THERMAL)
++#if IS_ENABLED(CONFIG_GS_ACPM_THERMAL)
  #include "exynos_acpm_tmu.h"
  #endif
+ #include <soc/google/exynos-cpuhp.h>
 @@ -43,6 +44,8 @@
  
  #define CREATE_TRACE_POINTS
@@ -7616,6 +7642,15 @@ index 83bced9..bad5cfd 100644
  		    cdev_is_power_actor(instance->cdev)) {
  			found_actor = true;
  			cdev = instance->cdev;
+@@ -4381,7 +4399,7 @@ static struct thermal_cooling_device_ops tmu_tj_cooling_ops = {
+ 	.set_cur_state = tmu_tj_throttle_set_cur_state,
+ };
+ 
+-#if IS_ENABLED(CONFIG_EXYNOS_ACPM_THERMAL)
++#if IS_ENABLED(CONFIG_GS_ACPM_THERMAL)
+ static u8 tmu_id;
+ static u16 tmu_reg_offset;
+ static u32 tmu_reg_val;
 @@ -5136,7 +5154,7 @@ static int gs_tmu_parse_ect(struct gs_tmu_data *data)
  			return -EINVAL;
  		}
@@ -7660,6 +7695,15 @@ index 83bced9..bad5cfd 100644
  			data->limited_threshold = value;
  		}
  
+@@ -5439,7 +5457,7 @@ static int gs_tmu_probe(struct platform_device *pdev)
+ 			/* If the buffer version doesn't match, thermal pressure functionality is unavailable */
+ 			acpm_gov_common.thermal_pressure.enabled = (ACPM_BUF_VER == EXPECT_BUF_VER);
+ 		}
+-#if IS_ENABLED(CONFIG_EXYNOS_ACPM_THERMAL)
++#if IS_ENABLED(CONFIG_GS_ACPM_THERMAL)
+ 		exynos_acpm_tmu_init();
+ 		exynos_acpm_tmu_set_init(&cap);
+ #endif
 @@ -5668,7 +5686,7 @@ static int gs_tmu_probe(struct platform_device *pdev)
  	/* Register a cooling device to fetch the Tj throttling request. */
  	scnprintf(cdev_buf, THERMAL_NAME_LENGTH, "%s-tj", data->tmu_name);
@@ -7669,7 +7713,7 @@ index 83bced9..bad5cfd 100644
  			&tmu_tj_cooling_ops);
  
  	return 0;
-@@ -5680,9 +5698,12 @@ err_sensor:
+@@ -5680,15 +5698,18 @@ err_sensor:
  	return ret;
  }
  
@@ -7684,6 +7728,22 @@ index 83bced9..bad5cfd 100644
  }
  
  #if IS_ENABLED(CONFIG_PM_SLEEP)
+ static int gs_tmu_suspend(struct device *dev)
+ {
+-#if IS_ENABLED(CONFIG_EXYNOS_ACPM_THERMAL)
++#if IS_ENABLED(CONFIG_GS_ACPM_THERMAL)
+ 	struct platform_device *pdev = to_platform_device(dev);
+ 	struct gs_tmu_data *data = platform_get_drvdata(pdev);
+ 
+@@ -5724,7 +5745,7 @@ static int gs_tmu_suspend(struct device *dev)
+ static int gs_tmu_resume(struct device *dev)
+ {
+ 	struct platform_device *pdev = to_platform_device(dev);
+-#if IS_ENABLED(CONFIG_EXYNOS_ACPM_THERMAL)
++#if IS_ENABLED(CONFIG_GS_ACPM_THERMAL)
+ 	struct gs_tmu_data *data = platform_get_drvdata(pdev);
+ 	int temp, stat;
+ 
 diff --git a/drivers/thermal/samsung/isp_cooling.c b/drivers/thermal/samsung/isp_cooling.c
 index 2438c40..84f3182 100644
 --- a/drivers/thermal/samsung/isp_cooling.c

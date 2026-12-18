@@ -53,6 +53,8 @@ lynx-linus-mainline (android-mainline -> Linus' v7.3):
     gpu-clock-controller node (soc/gs clk-acpm-gpu), an OPP table built
     from the vendor DVFS table's shader clocks, and the pd_embedded_g3d
     power domain. BUILD.bazel lists clk-acpm-gpu.ko with the soc modules.
+  * gs201_defconfig: CONFIG_EXYNOS_ACPM_THERMAL -> CONFIG_GS_ACPM_THERMAL,
+    following the soc/gs rename (Linux 7.4 took the old name upstream).
 ---
 diff --git a/BUILD.bazel b/BUILD.bazel
 index e4880b3..81f3419 100644
@@ -236,7 +238,7 @@ index 040dd67..6565005 100644
  		gpu_pmu_status_reg_offset = <0x2004>;
  		gpu_pmu_status_local_pwr_mask = <0x1>; /*0x1 << 0*/
 diff --git a/gs201_defconfig b/gs201_defconfig
-index 357e823..1415228 100644
+index 357e823..46a33c2 100644
 --- a/gs201_defconfig
 +++ b/gs201_defconfig
 @@ -55,7 +55,7 @@ CONFIG_KEYBOARD_S2MPG12=m
@@ -306,6 +308,15 @@ index 357e823..1415228 100644
  CONFIG_GSA_GSC=m
  # FIXME: Not needed. It's here to prevent kleaf build error.
  CONFIG_TZ_PROT=m
+@@ -185,7 +195,7 @@ CONFIG_SPI_S3C64XX_GS=m
+ 
+ # private/google-modules/soc/gs/drivers/thermal/Kconfig
+ CONFIG_GS_THERMAL_V3=m
+-CONFIG_EXYNOS_ACPM_THERMAL=m
++CONFIG_GS_ACPM_THERMAL=m
+ CONFIG_EXYNOS_CPU_THERMAL=m
+ CONFIG_GPU_THERMAL=m
+ CONFIG_GSOC_PMIC_THERMAL=m
 @@ -196,7 +206,9 @@ CONFIG_SERIAL_EXYNOS=m
  # private/google-modules/soc/gs/drivers/ufs/Kconfig
  CONFIG_SCSI_UFS_EXYNOS_GS=m
