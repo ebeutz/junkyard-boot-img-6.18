@@ -120,9 +120,14 @@ say() { printf '  %s\n' "$*" >&2; }
 proj_of()     { dirname "${1#kernel/*/}"; }
 top_of()      { git -C "$SRC/$(proj_of "$1")" rev-parse --show-toplevel 2>/dev/null; }
 prefix_of()   { git -C "$SRC/$(proj_of "$1")" rev-parse --show-prefix 2>/dev/null; }
+# Both sides: a file the patch DELETES appears only as `--- a/` (its `+++` is
+# /dev/null). Reading `+++ b/` alone dropped deleted files from the numstat
+# comparison below, so on an already-patched tree "actual" lacked the deletions
+# that "expected" listed, and every re-apply of such a patch (edgetpu's) was
+# FATAL. A first apply never got that far: the patch was not applied yet.
 patch_files() {
 	local pre; pre=$(prefix_of "$1")
-	grep -oE '^\+\+\+ b/[^[:space:]]+' "$1" | sed "s|^+++ b/|$pre|"
+	grep -oE '^(\+\+\+ b|--- a)/[^[:space:]]+' "$1" | sed -E "s#^(\+\+\+ b|--- a)/#$pre#" | sort -u
 }
 # Files a patch CREATES (repo-top-relative). After the apply they exist but are
 # untracked, and `git diff` never lists them, so tests 2 and 3 below must treat
