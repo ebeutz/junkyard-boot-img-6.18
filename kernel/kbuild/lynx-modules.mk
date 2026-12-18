@@ -23,7 +23,6 @@
 #   //private/google-modules/edgetpu/janeiro/drivers/edgetpu:edgetpu.janeiro
 #   //private/google-modules/fingerprint/goodix/fps_touch_handler
 #   //private/google-modules/fingerprint/goodix/gw9608
-#   //private/google-modules/gpu/mali_pixel
 #   //private/google-modules/gxp/gs201:gxp
 #   //private/google-modules/lwis:lwis.busan
 #   //private/google-modules/misc/sscoredump
@@ -741,15 +740,6 @@ private/google-modules/fingerprint/goodix/gw9608/goodixfp.needs :=
 private/google-modules/fingerprint/goodix/gw9608/goodixfp.symvers := private/google-modules/fingerprint/goodix/gw9608/goodixfp_Module.symvers
 private/google-modules/fingerprint/goodix/gw9608/goodixfp.extra_symbols := 
 
-private/google-modules/gpu/mali_pixel/mali_pixel.kind := ddk
-private/google-modules/gpu/mali_pixel/mali_pixel.dir := private/google-modules/gpu/mali_pixel
-private/google-modules/gpu/mali_pixel/mali_pixel.name := mali_pixel
-private/google-modules/gpu/mali_pixel/mali_pixel.outs := mali_pixel.ko
-private/google-modules/gpu/mali_pixel/mali_pixel.install := 1
-private/google-modules/gpu/mali_pixel/mali_pixel.needs := private/devices/google/gs201/gs201_soc
-private/google-modules/gpu/mali_pixel/mali_pixel.symvers := private/google-modules/gpu/mali_pixel/mali_pixel_Module.symvers
-private/google-modules/gpu/mali_pixel/mali_pixel.extra_symbols := private/google-modules/soc/gs/Module.symvers
-
 private/google-modules/gxp/gs201/gxp.kind := ddk
 private/google-modules/gxp/gs201/gxp.dir := private/google-modules/gxp/gs201
 private/google-modules/gxp/gs201/gxp.name := gxp
@@ -1143,7 +1133,6 @@ EXT_MODULES := \
   private/google-modules/touch/common/goog_touch_interface \
   private/google-modules/fingerprint/goodix/fps_touch_handler/fps_touch_handler \
   private/google-modules/fingerprint/goodix/gw9608/goodixfp \
-  private/google-modules/gpu/mali_pixel/mali_pixel \
   private/google-modules/gxp/gs201/gxp \
   private/google-modules/lwis/lwis.busan \
   private/google-modules/misc/sscoredump/sscoredump_sample_test \
@@ -1184,7 +1173,6 @@ EXT_MODULES := \
 EXT_MODULE_KCONFIGS := \
   private/google-modules/bms/Kconfig \
   private/google-modules/touch/common/Kconfig \
-  private/google-modules/gpu/mali_pixel/Kconfig \
   private/google-modules/soc/gs/drivers/misc/sscoredump/Kconfig \
   private/google-modules/soc/gs/drivers/soc/google/eh/Kconfig \
   private/google-modules/video/gchips/Kconfig \
@@ -1197,7 +1185,6 @@ EXT_MODULE_DEFCONFIGS := \
   private/google-modules/touch/common/defconfig_touch_bus_negotiator \
   private/google-modules/touch/common/defconfig_touch_offload \
   private/google-modules/touch/common/defconfig_goog_touch_interface \
-  private/google-modules/gpu/mali_pixel/defconfig \
   private/google-modules/soc/gs/drivers/soc/google/eh/defconfig \
   private/google-modules/video/gchips/defconfig \
   private/google-modules/touch/focaltech/ft3658/defconfig \
